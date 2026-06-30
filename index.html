@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hello World — Welcome to the Future</title>
+  <style>
+    /* ============================================================
+       RESET & BASE
+       ============================================================ */
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Courier New', 'Fira Code', 'Consolas', monospace;
+      background: #020012;
+      cursor: crosshair;
+    }
+
+    /* ============================================================
+       CANVAS LAYER (particle system)
+       ============================================================ */
+    #particle-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* ============================================================
+       MOUSE INTERACTION LAYER (captures mouse for parallax & ripple)
+       ============================================================ */
+    #mouse-layer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: all;
+    }
+
+    /* ============================================================
+       TEXT CONTENT LAYER
+       ============================================================ */
+    .content {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    /* ---------- HELLO WORLD ---------- */
+    .hello-world {
+      font-size: clamp(3rem, 10vw, 8rem);
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+
+      /*
+        Gradient via background-clip — layers of cyan → magenta → gold
+      */
+      background: linear-gradient(
+        135deg,
+        #00f0ff 0%,
+        #b400ff 25%,
+        #ff00aa 50%,
+        #ff6a00 75%,
+        #00f0ff 100%
+      );
+      background-size: 300% 300%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+
+      /*
+        Neon glow — multiple text-shadows at different blur radii
+        and colours to simulate a layered neon tube.
+      */
+      text-shadow:
+        0 0 7px     rgba(0, 240, 255, 0.6),
+        0 0 10px    rgba(0, 240, 255, 0.4),
+        0 0 21px    rgba(180, 0, 255, 0.5),
+        0 0 42px    rgba(180, 0, 255, 0.4),
+        0 0 82px    rgba(255, 0, 170, 0.3),
+        0 0 120px   rgba(255, 0, 170, 0.2),
+        0 0 160px   rgba(255, 106, 0, 0.15);
+
+      /*
+        Breathing + gradient-shift animation
+      */
+      animation:
+        breathe   3s   ease-in-out infinite,
+        gradientShift 6s ease-in-out infinite;
+
+      /* Parallax will move this via JS transform */
+      will-change: transform;
+    }
+
+    /* ---------- SUBTITLE ---------- */
+    .subtitle-wrapper {
+      margin-top: 1.5rem;
+      min-height: 2.5rem;
+    }
+
+    .subtitle {
+      font-size: clamp(1rem, 2.5vw, 1.6rem);
+      font-weight: 300;
+      letter-spacing: 0.3em;
+      color: #a0f0ff;
+
+      text-shadow:
+        0 0 5px  rgba(0, 240, 255, 0.7),
+        0 0 15px rgba(0, 240, 255, 0.3);
+
+      /* The blinking cursor is appended by the typewriter JS */
+      white-space: nowrap;
+    }
+
+    .subtitle .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1.2em;
+      background: #00f0ff;
+      margin-left: 2px;
+      vertical-align: text-bottom;
+      animation: blink 0.8s step-end infinite;
+    }
+
+    /* ---------- CLICK RIPPLE CANVAS ---------- */
+    #ripple-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    /* ---------- KEYFRAMES ---------- */
+    @keyframes breathe {
+      0%, 100% {
+        transform: scale(1);
+        filter: brightness(1);
+      }
+      50% {
+        transform: scale(1.04);
+        filter: brightness(1.25);
+      }
+    }
+
+    @keyframes gradientShift {
+      0%   { background-position: 0% 0%; }
+      25%  { background-position: 100% 0%; }
+      50%  { background-position: 100% 100%; }
+      75%  { background-position: 0% 100%; }
+      100% { background-position: 0% 0%; }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0; }
+    }
+
+    /* ---------- RESPONSIVE ---------- */
+    @media (max-width: 600px) {
+      .hello-world {
+        letter-spacing: 0.02em;
+      }
+      .subtitle {
+        letter-spacing: 0.15em;
+        font-size: 0.9rem;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Particle background canvas -->
+  <canvas id="particle-canvas"></canvas>
+
+  <!-- Mouse event capture layer -->
+  <div id="mouse-layer"></div>
+
+  <!-- Ripple burst canvas (click explosions) -->
+  <canvas id="ripple-canvas"></canvas>
+
+  <!-- Main content -->
+  <div class="content" id="content">
+    <h1 class="hello-world" id="hello">Hello World</h1>
+    <div class="subtitle-wrapper">
+      <span class="subtitle" id="subtitle"></span>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       PARTICLE SYSTEM
+       — hundreds of particles forming a cosmic mesh network
+       — dark background with flowing aurora-like gradients
+       — particles connect with lines when close enough
+       — mouse attracts or repels nearby particles
+       ============================================================ */
+
+    (function() {
+      const canvas  = document.getElementById('particle-canvas');
+      const ctx     = canvas.getContext('2d');
+
+      let W, H;                  // canvas dimensions
+      let particles = [];        // particle array
+      const PARTICLE_COUNT = 280; // number of particles
+      const CONNECTION_DIST  = 130; // max px distance to draw line
+      const MOUSE_RADIUS     = 180; // mouse influence radius
+      const MOUSE_FORCE      = 0.04; // attraction strength
+      const REPEL_RADIUS     = 60;  // push away when very close (click burst)
+
+      // Mouse state
+      let mouse = { x: null, y: null, active: false };
+
+      // Ripple burst state (shared with click handler)
+      window.__rippleBursts = [];
+
+      /* ========================================================
+         Particle class
+         ======================================================== */
+      class Particle {
+        constructor() {
+          this.reset();
+        }
+
+        reset() {
+          // Random position
+          this.x  = Math.random() * W;
+          this.y  = Math.random() * H;
+          // Base position (for return-to-origin behaviour after mouse leaves)
+          this.baseX = this.x;
+          this.baseY = this.y;
+          // Velocity
+          this.vx = (Math.random() - 0.5) * 0.6;
+          this.vy = (Math.random() - 0.5) * 0.6;
+          // Size
+          this.radius = Math.random() * 2.5 + 1;
+          // Colour — pick from a cyberpunk palette
+          const hue = Math.floor(Math.random() * 60) + 180; // cyan → magenta range
+          this.hue = hue;
+          this.saturation = 80 + Math.random() * 20;
+          this.lightness  = 50 + Math.random() * 25;
+          // Opacity for glow effect
+          this.opacity = 0.6 + Math.random() * 0.4;
+        }
+
+        update() {
+          // ---- Mouse interaction ----
+          if (mouse.active && mouse.x !== null) {
+            const dx = mouse.x - this.x;
+            const dy = mouse.y - this.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < MOUSE_RADIUS) {
+              if (dist < REPEL_RADIUS) {
+                // Too close — repel
+                const force = (REPEL_RADIUS - dist) / REPEL_RADIUS;
+                this.vx -= (dx / (dist + 0.001)) * force * 0.15;
+                this.vy -= (dy / (dist + 0.001)) * force * 0.15;
+              } else {
+                // Sweet spot — attract gently
+                const force = (MOUSE_RADIUS - dist) / MOUSE_RADIUS;
+                this.vx += (dx / (dist + 0.001)) * force * MOUSE_FORCE;
+                this.vy += (dy / (dist + 0.001)) * force * MOUSE_FORCE;
+              }
+            }
+          }
+
+          // ---- Ripple burst push ----
+          for (let i = window.__rippleBursts.length - 1; i >= 0; i--) {
+            const b = window.__rippleBursts[i];
+            const bx = this.x - b.x;
+            const by = this.y - b.y;
+            const bdist = Math.sqrt(bx * bx + by * by);
+            if (bdist < b.radius && bdist > 1) {
+              const force = (1 - bdist / b.radius) * b.strength;
+              this.vx += (bx / bdist) * force;
+              this.vy += (by / bdist) * force;
+            }
+          }
+
+          // ---- Return-toward-base drift (subtle) ----
+          this.vx += (this.baseX - this.x) * 0.00005;
+          this.vy += (this.baseY - this.y) * 0.00005;
+
+          // ---- Apply velocity ----
+          this.x += this.vx;
+          this.y += this.vy;
+
+          // ---- Damping ----
+          this.vx *= 0.995;
+          this.vy *= 0.995;
+
+          // ---- Bounce off edges (with slight randomness) ----
+          if (this.x < 0)  { this.x = 0;  this.vx *= -0.5; }
+          if (this.x > W)  { this.x = W;  this.vx *= -0.5; }
+          if (this.y < 0)  { this.y = 0;  this.vy *= -0.5; }
+          if (this.y > H)  { this.y = H;  this.vy *= -0.5; }
+        }
+
+        draw(ctx) {
+          // Outer glow
+          const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius * 3);
+          grad.addColorStop(0, `hsla(${this.hue}, ${this.saturation}%, ${this.lightness}%, ${this.opacity})`);
+          grad.addColorStop(1, `hsla(${this.hue}, ${this.saturation}%, ${this.lightness}%, 0)`);
+
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius * 3, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          // Core dot
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+          ctx.fillStyle = `hsla(${this.hue}, ${this.saturation}%, ${this.lightness}%, ${this.opacity + 0.2})`;
+          ctx.fill();
+        }
+      }
+
+      /* ========================================================
+         Initialize particles
+         ======================================================== */
+      function initParticles() {
+        particles = [];
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const p = new Particle();
+          // Stagger initial positions so they start spread evenly
+          p.x = Math.random() * W;
+          p.y = Math.random() * H;
+          p.baseX = p.x;
+          p.baseY = p.y;
+          particles.push(p);
+        }
+      }
+
+      /* ========================================================
+         Draw background (cosmic gradient)
+         ======================================================== */
+      function drawBackground() {
+        // Deep-space gradient — shifts subtly over time
+        const grad = ctx.createLinearGradient(0, 0, W, H);
+        const t = performance.now() / 10000;
+        grad.addColorStop(0, `hsl(${220 + Math.sin(t) * 10}, 80%, 3%)`);
+        grad.addColorStop(0.5, `hsl(${260 + Math.cos(t) * 10}, 70%, 5%)`);
+        grad.addColorStop(1, `hsl(${200 + Math.sin(t + 1) * 10}, 90%, 4%)`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      /* ========================================================
+         Draw connections between nearby particles
+         ======================================================== */
+      function drawConnections() {
+        // Only draw connections for a subset to avoid O(n²) perf issues
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const dx = particles[i].x - particles[j].x;
+            const dy = particles[i].y - particles[j].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < CONNECTION_DIST) {
+              const alpha = (1 - dist / CONNECTION_DIST) * 0.25;
+              // Blend the hues of the two particles for line colour
+              const hue = (particles[i].hue + particles[j].hue) / 2;
+              ctx.beginPath();
+              ctx.moveTo(particles[i].x, particles[i].y);
+              ctx.lineTo(particles[j].x, particles[j].y);
+              ctx.strokeStyle = `hsla(${hue}, 80%, 60%, ${alpha})`;
+              ctx.lineWidth = 0.6;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      /* ========================================================
+         Render loop
+         ======================================================== */
+      function render() {
+        ctx.clearRect(0, 0, W, H);
+        drawBackground();
+
+        // Draw connections first (behind particles)
+        drawConnections();
+
+        // Update & draw particles
+        for (const p of particles) {
+          p.update();
+          p.draw(ctx);
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      /* ========================================================
+         Resize handler
+         ======================================================== */
+      function resize() {
+        W = canvas.width  = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        // Re-spread base positions
+        for (const p of particles) {
+          p.baseX = Math.random() * W;
+          p.baseY = Math.random() * H;
+        }
+      }
+
+      /* ========================================================
+         Mouse tracking
+         ======================================================== */
+      const mouseLayer = document.getElementById('mouse-layer');
+
+      mouseLayer.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.active = true;
+
+        // ---- Parallax for text ----
+        const hello  = document.getElementById('hello');
+        const sub    = document.getElementById('subtitle');
+        const cx     = W / 2;
+        const cy     = H / 2;
+        const offsetX = (e.clientX - cx) / cx; // -1 .. 1
+        const offsetY = (e.clientY - cy) / cy;
+
+        hello.style.transform = `translate(${offsetX * 12}px, ${offsetY * 12}px)`;
+        if (sub) {
+          sub.style.transform = `translate(${offsetX * 6}px, ${offsetY * 6}px)`;
+        }
+      });
+
+      mouseLayer.addEventListener('mouseleave', () => {
+        mouse.active = false;
+
+        // Reset parallax
+        document.getElementById('hello').style.transform = 'translate(0, 0)';
+        const sub = document.getElementById('subtitle');
+        if (sub) sub.style.transform = 'translate(0, 0)';
+      });
+
+      /* ========================================================
+         Click — explosion ripple + burst particles
+         ======================================================== */
+      mouseLayer.addEventListener('click', (e) => {
+        const rx = e.clientX;
+        const ry = e.clientY;
+
+        // Add ripple burst (drawn on ripple canvas)
+        window.__rippleBursts.push({
+          x: rx,
+          y: ry,
+          radius: 5,
+          maxRadius: 300,
+          strength: 2.5,
+          opacity: 1,
+          hue: Math.floor(Math.random() * 60) + 180
+        });
+
+        // Push all particles away from click point
+        for (const p of particles) {
+          const dx = p.x - rx;
+          const dy = p.y - ry;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const force = Math.min(300 / dist, 12);
+          p.vx += (dx / dist) * force;
+          p.vy += (dy / dist) * force;
+        }
+      });
+
+      // Also handle touch for mobile
+      mouseLayer.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        mouse.x = t.clientX;
+        mouse.y = t.clientY;
+        mouse.active = true;
+      }, { passive: false });
+
+      mouseLayer.addEventListener('touchend', () => {
+        mouse.active = false;
+      });
+
+      mouseLayer.addEventListener('touchstart', (e) => {
+        const t = e.touches[0];
+        // Trigger ripple on touch too
+        mouseLayer.dispatchEvent(new MouseEvent('click', {
+          clientX: t.clientX,
+          clientY: t.clientY
+        }));
+      });
+
+      /* ========================================================
+         Ripple canvas render loop (separate from particles)
+         ======================================================== */
+      const rippleCanvas = document.getElementById('ripple-canvas');
+      const rctx = rippleCanvas.getContext('2d');
+
+      function resizeRippleCanvas() {
+        rippleCanvas.width  = window.innerWidth;
+        rippleCanvas.height = window.innerHeight;
+      }
+
+      function renderRipples() {
+        rctx.clearRect(0, 0, rippleCanvas.width, rippleCanvas.height);
+
+        for (let i = window.__rippleBursts.length - 1; i >= 0; i--) {
+          const b = window.__rippleBursts[i];
+          b.radius += 4;          // expand speed
+          b.opacity -= 0.015;     // fade out
+
+          if (b.opacity <= 0 || b.radius >= b.maxRadius) {
+            window.__rippleBursts.splice(i, 1);
+            continue;
+          }
+
+          // Draw expanding ring
+          rctx.beginPath();
+          rctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+          rctx.strokeStyle = `hsla(${b.hue}, 90%, 65%, ${b.opacity})`;
+          rctx.lineWidth = 2.5 * b.opacity;
+          rctx.shadowBlur = 20;
+          rctx.shadowColor = `hsla(${b.hue}, 100%, 60%, ${b.opacity})`;
+          rctx.stroke();
+          rctx.shadowBlur = 0;
+
+          // Inner fill glow (subtle)
+          rctx.beginPath();
+          rctx.arc(b.x, b.y, b.radius * 0.7, 0, Math.PI * 2);
+          rctx.fillStyle = `hsla(${b.hue}, 80%, 60%, ${b.opacity * 0.15})`;
+          rctx.fill();
+        }
+
+        requestAnimationFrame(renderRipples);
+      }
+
+      /* ========================================================
+         TYPEWRITER EFFECT
+         ======================================================== */
+      function typeWriter(el, text, speed = 60, callback) {
+        let i = 0;
+        el.textContent = '';
+        function tick() {
+          if (i < text.length) {
+            el.textContent += text.charAt(i);
+            i++;
+            setTimeout(tick, speed + Math.random() * 30);
+          } else {
+            // Append blinking cursor span
+            const cursor = document.createElement('span');
+            cursor.className = 'cursor';
+            el.appendChild(cursor);
+            if (callback) callback();
+          }
+        }
+        tick();
+      }
+
+      /* ========================================================
+         BOOTSTRAP
+         ======================================================== */
+      function boot() {
+        resize();
+        resizeRippleCanvas();
+        initParticles();
+        render();
+        renderRipples();
+
+        // Kick off typewriter after a short delay so the page settles
+        setTimeout(() => {
+          const subEl = document.getElementById('subtitle');
+          typeWriter(subEl, 'Welcome to the Future');
+        }, 600);
+      }
+
+      window.addEventListener('resize', () => {
+        resize();
+        resizeRippleCanvas();
+      });
+
+      // Start everything
+      boot();
+    })();
+  </script>
+</body>
+</html>
